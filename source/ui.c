@@ -76,7 +76,7 @@ void ui_draw_loading(const char *message) {
     ui_draw_text(x, y, message, UI_COLOR_TEXT);
 }
 
-void ui_draw_progress(float progress, const char *label, const char *sizeText, const char *name,
+void ui_draw_progress(float progress, const char *label, const char *sizeText, const char *rateText, const char *name,
                       const char *queueText) {
     ui_draw_rect(0, 0, SCREEN_TOP_WIDTH, SCREEN_TOP_HEIGHT, C2D_Color32(0x1a, 0x1a, 0x2e, 0xE0));
 
@@ -116,11 +116,18 @@ void ui_draw_progress(float progress, const char *label, const char *sizeText, c
         ui_draw_text((SCREEN_TOP_WIDTH - sizeWidth) / 2, barY + barHeight + UI_PADDING, sizeText, UI_COLOR_TEXT_DIM);
     }
 
-    // Queue context below size text
+    // Speed and time left below size text
+    float nextY = barY + barHeight + UI_PADDING + UI_LINE_HEIGHT;
+    if (rateText) {
+        float rateWidth = ui_get_text_width(rateText);
+        ui_draw_text((SCREEN_TOP_WIDTH - rateWidth) / 2, nextY, rateText, UI_COLOR_TEXT_DIM);
+        nextY += UI_LINE_HEIGHT;
+    }
+
+    // Queue context below that
     if (queueText) {
         float queueWidth = ui_get_text_width(queueText);
-        ui_draw_text((SCREEN_TOP_WIDTH - queueWidth) / 2, barY + barHeight + UI_PADDING + UI_LINE_HEIGHT, queueText,
-                     UI_COLOR_TEXT_DIM);
+        ui_draw_text((SCREEN_TOP_WIDTH - queueWidth) / 2, nextY, queueText, UI_COLOR_TEXT_DIM);
     }
 }
 

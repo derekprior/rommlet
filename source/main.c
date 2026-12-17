@@ -102,6 +102,63 @@ static const char *downloadName = NULL;
 static const char *downloadQueueText = NULL;
 static const char *progressLabel = "Downloading...";
 
+#define RATE_SAMPLE_MS 1000
+#define RATE_SMOOTHING 0.3f // Weight of the newest sample
+static u64 rateSampleMs = 0;
+static uint32_t rateSampleBytes = 0;
+static float bytesPerSec = 0.0f;
+
+static void progress_begin(const char *label) {
+    progressLabel = label;
+    rateSampleMs = 0;
+    rateSampleBytes = 0;
+    bytesPerSec = 0.0f;
+}
+
+static void update_rate(uint32_t current) {
+    u64 now = osGetTime();
+    if (rateSampleMs == 0) {
+        // First callback: start timing here so connection setup doesn't count against the speed
+        rateSampleMs = now;
+        rateSampleBytes = current;
+        return;
+    }
+    u64 elapsed = now - rateSampleMs;
+    if (elapsed < RATE_SAMPLE_MS || current < rateSampleBytes) return;
+
+    float sample = (float)(current - rateSampleBytes) * 1000.0f / (float)elapsed;
+    bytesPerSec = bytesPerSec > 0.0f ? bytesPerSec + RATE_SMOOTHING * (sample - bytesPerSec) : sample;
+    rateSampleMs = now;
+    rateSampleBytes = current;
+}
+
+// e.g. "850 KB/s · 0:39 left"
+static void format_rate_text(char *out, size_t outSize, uint32_t current, uint32_t total) {
+    if (bytesPerSec <= 0.0f) {
+        snprintf(out, outSize, "Measuring speed...");
+        return;
+    }
+
+    char speed[32];
+    if (bytesPerSec >= 1024.0f * 1024.0f) {
+        snprintf(speed, sizeof(speed), "%.1f MB/s", bytesPerSec / (1024.0f * 1024.0f));
+    } else {
+        snprintf(speed, sizeof(speed), "%.0f KB/s", bytesPerSec / 1024.0f);
+    }
+
+    if (total == 0 || current >= total) {
+        snprintf(out, outSize, "%s", speed);
+        return;
+    }
+
+    unsigned secs = (unsigned)((float)(total - current) / bytesPerSec + 0.5f);
+    if (secs >= 3600) {
+        snprintf(out, outSize, "%s \xC2\xB7 %u:%02u:%02u left", speed, secs / 3600, (secs / 60) % 60, secs % 60);
+    } else {
+        snprintf(out, outSize, "%s \xC2\xB7 %u:%02u left", speed, secs / 60, secs % 60);
+    }
+}
+
 static void set_download_name(const char *slug, const char *name) {
     snprintf(downloadNameBuf, sizeof(downloadNameBuf), "[%s] %s", slug, name);
     downloadName = downloadNameBuf;
@@ -120,10 +177,14 @@ static bool progress_callback(uint32_t current, uint32_t total) {
         snprintf(sizeText, sizeof(sizeText), "%.1f MB", current / (1024.0f * 1024.0f));
     }
 
+    update_rate(current);
+    char rateText[64];
+    format_rate_text(rateText, sizeof(rateText), current, total);
+
     C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
     C2D_TargetClear(topScreen, UI_COLOR_BG);
     C2D_SceneBegin(topScreen);
-    ui_draw_progress(progress, progressLabel, sizeText, downloadName, downloadQueueText);
+    ui_draw_progress(progress, progressLabel, sizeText, rateText, downloadName, downloadQueueText);
     bottom_draw();
     C3D_FrameEnd(0);
 
@@ -299,7 +360,7 @@ static bool extract_if_zip(const char *destPath) {
     if (lastSlash) *lastSlash = '\0';
 
     log_info("Extracting zip: %s", destPath);
-    progressLabel = "Extracting...";
+    progress_begin("Extracting...");
     if (zip_extract(destPath, destDir, progress_callback)) {
         log_info("Extraction complete!");
         return true;
@@ -316,7 +377,7 @@ static void download_focused_rom(const Rom *rom, const char *slug, const char *f
     bottom_set_mode(BOTTOM_MODE_DOWNLOADING);
     set_download_name(slug, rom->name);
     downloadQueueText = NULL;
-    progressLabel = "Downloading...";
+    progress_begin("Downloading...");
     log_info("Downloading to: %s", destPath);
     if (api_download_rom(rom->id, rom->fsName, destPath, progress_callback)) {
         log_info("Download complete!");
@@ -338,7 +399,7 @@ static bool download_queue_entry(QueueEntry *entry) {
     char destPath[CONFIG_MAX_PATH_LEN + CONFIG_MAX_SLUG_LEN + 256 + 3];
     build_rom_path(destPath, sizeof(destPath), folderName, entry->fsName);
     log_info("Downloading '%s' to: %s", entry->name, destPath);
-    progressLabel = "Downloading...";
+    progress_begin("Downloading...");
     if (!api_download_rom(entry->romId, entry->fsName, destPath, progress_callback)) return false;
     if (!extract_if_zip(destPath)) {
         remove(destPath);
