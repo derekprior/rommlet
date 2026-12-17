@@ -67,8 +67,10 @@ void ui_draw_loading(const char *message);
 // Draw progress bar on top screen (progress 0.0 to 1.0, negative if unknown)
 // label: action label (e.g., "Downloading...", "Extracting...")
 // name: ROM name to display above progress bar
+// rateText: optional speed and time left (e.g., "850 KB/s · 0:39 left"), NULL to omit
 // queueText: optional queue context (e.g., "ROM 1 of 3 in your queue"), NULL if not queued
-void ui_draw_progress(float progress, const char *label, const char *sizeText, const char *name, const char *queueText);
+void ui_draw_progress(float progress, const char *label, const char *sizeText, const char *rateText, const char *name,
+                      const char *queueText);
 
 // Show software keyboard and get input
 // Returns true if user confirmed, false if cancelled
